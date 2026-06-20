@@ -4,6 +4,8 @@ Single-install observability for AI systems. Wires OTel distributed tracing, Pro
 
 Builds on `nodus-observability` (the low-level library).
 
+> **Status:** v0.1.0 — published on [PyPI](https://pypi.org/project/nodus-observability-framework/).
+
 ## Install
 
 ```bash
