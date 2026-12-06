@@ -15,46 +15,55 @@ Initial release.
 
 ### Added
 
-- **`init_observability(app, service_name, env, flush_fn?, get_trace_id_fn?,
-  health_check_fns?)`** — single call that wires OTel, Prometheus, structured
-  logging, request metric writing, and a health router together.
-  Returns `ObservabilityContext` holding all components.
+- **`init_observability(app?, *, service_name, env, log_level, flush_fn,
+  get_user_id_fn, get_trace_id_fn, excluded_paths, health_check_fns,
+  include_health_router, metrics_prefix, writer_queue_size, writer_batch_size,
+  writer_flush_interval_seconds, stream_registry)`** — single call that wires
+  OTel, Prometheus, structured logging, request metric writing, and a health
+  router together. Returns `ObservabilityContext` holding all components.
 
-- **`ObservabilityContext`** — holds `metrics`, `writer`, `registry`, `tracer`.
+- **`ObservabilityContext`** — holds `registry`, `metrics`, `writer`,
+  `service_name`, `stream_registry`.
 
-- **`AIMetrics`** — pre-built AI metric set. Counters and histograms for:
-  execution runs (total, duration, status), embedding calls, event handling,
-  circuit breaker state gauge. `register_llm_provider(name)` adds retry and
-  error counters for any LLM provider name.
+- **`AIMetrics`** — pre-built set of eight metrics, created with
+  `AIMetrics.create(registry, prefix=...)`: execution runs (total, duration,
+  active gauge), embedding generation (total, latency), event handling
+  (timeouts, duration), circuit breaker state gauge.
+  `register_llm_provider(name, registry)` adds retry and error counters for
+  any LLM provider name.
 
-- **`RequestMetricWriter`** — async batch writer that buffers `PendingMetric`
-  records and flushes via a caller-provided `FlushFn`. Thread-safe.
-  `write(metric)`, `flush()`, `start()` / `stop()`.
+- **`RequestMetricWriter`** — background-thread batch writer that buffers
+  `PendingMetric` records and flushes via a caller-provided `FlushFn`.
+  Thread-safe. `start()`, `enqueue(metric)`, `stop()`, `snapshot()`.
 
-- **`make_request_metrics_middleware(writer, get_trace_id_fn?)`** — ASGI
-  middleware factory. Records HTTP method, path, status, and duration for
-  every request; injects trace ID from ContextVar.
+- **`make_request_metrics_middleware(writer, *, get_user_id_fn?,
+  excluded_paths?, get_trace_id_fn?)`** — Starlette middleware class factory.
+  Records HTTP method, path, status, and duration for every request; the
+  trace ID comes from `get_trace_id_fn` or the `x-trace-id` header.
 
-- **`instrument_fastapi(app, registry, tracer?)`** — wires OTel FastAPI
-  instrumentation and Prometheus FastAPI instrumentator onto a FastAPI app.
+- **`instrument_fastapi(app, *, registry, service_name?, metrics_endpoint?,
+  excluded_paths?, instrument_otel?, instrument_prometheus?)`** — wires OTel
+  FastAPI instrumentation and Prometheus FastAPI instrumentator onto a
+  FastAPI app.
 
-- **`make_health_router(health_check_fns?, prefix?)`** — FastAPI `APIRouter`
-  with `GET /health` and `GET /ready`. Each registered check function is called;
-  returns 200 if all pass, 503 if any fail.
+- **`make_health_router(*, version?, check_fns?, ready_check_fn?, prefix?)`**
+  — FastAPI `APIRouter` with `GET /health` and `GET /ready`. Each registered
+  check function is called; returns 200 if all pass, 503 if any fail.
 
-- **`ExecutionBlock`** — typed real-time event from one execution run. Fields:
-  `run_id`, `block_type`, `content`, `timestamp`, `metadata`.
+- **`ExecutionBlock`** — real-time event from one execution run. Fields:
+  `type`, `run_id`, `content`, `timestamp`.
 
 - **`BlockStream`** — thread-safe broadcast stream for one run. `emit(block)`,
   `subscribe()` → iterator, `close()`.
 
-- **`BlockStreamRegistry`** — process-level registry of active streams.
-  `create(run_id)`, `get(run_id)`, `close(run_id)`.
+- **`BlockStreamRegistry`** — registry of active streams.
+  `create(run_id)`, `get(run_id)`, `close(run_id)`, `active_run_ids()`.
 
 - **`get_stream_registry()`** — module-level singleton `BlockStreamRegistry`.
 
-- **`emit_block(run_id, block_type, content, metadata?)`** — convenience
-  function to emit to a named stream in the singleton registry.
+- **`emit_block(run_id, block_type, content)`** — convenience function to
+  emit to a named stream in the singleton registry; returns `False` when
+  there is no such stream.
 
 - **`CostTracker` / `CostAttribution` / `TokenUsage`** — token usage and cost
   attribution tracking per execution run.
@@ -64,4 +73,7 @@ Initial release.
 - **One required dependency:** `nodus-observability>=0.1.0`.
   Optional: `[fastapi]`, `[otel]`, `[metrics]`.
 
-[0.1.0]: https://github.com/Masterplanner25/nodus-observability-framework/releases/tag/v0.1.0
+No git tags or GitHub releases exist for this package; each version links to
+its PyPI release.
+
+[0.1.0]: https://pypi.org/project/nodus-observability-framework/0.1.0/

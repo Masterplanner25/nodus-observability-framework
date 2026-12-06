@@ -8,12 +8,12 @@
 
 ## Status
 
-v0.1.0 — prepared, not yet published. All GitHub repos aligned at github.com/Masterplanner25.
+v0.1.0 — published on PyPI. All GitHub repos aligned at github.com/Masterplanner25.
 
 ## Install
 
 ```
-pip install nodus-observability-framework  # once published
+pip install nodus-observability-framework
 pip install -e . --no-deps  # dev install
 ```
 
