@@ -55,8 +55,7 @@ clean today and there is no ruff config here, so it is not a gate.
 ## Version: one place
 
 `pyproject.toml` (`version =`). No `__version__`, no test pins it. The status lines in
-`README.md` and `llms.txt` name it as prose (`llms.txt` still says "not yet published";
-it is on PyPI).
+`README.md` and `llms.txt` name it as prose.
 
 ## Release
 
