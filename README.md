@@ -243,16 +243,20 @@ Output:
 ```
 
 Call it before the app serves its first request. On an app that has already
-started, adding the Prometheus middleware fails; `instrument_fastapi` logs a
-warning and `/metrics` is not mounted.
+started, Starlette refuses new middleware, so `instrument_fastapi` **raises
+`RuntimeError`**, naming each half that failed and saying to call it before the
+app starts. It tries both halves first, so one that worked stays applied.
+Through 0.1.0 it only logged a warning and returned, so `/metrics` could be
+missing with no error to the caller (#8). `init_observability` records that
+error in `ctx.skipped["instrument_fastapi"]` (or raises it with `strict=True`).
 
 `instrument_fastapi(app, *, registry, service_name="app",
 metrics_endpoint="/metrics", excluded_paths=None, instrument_otel=True,
 instrument_prometheus=True)`. With `opentelemetry-instrumentation-fastapi`
 installed it adds OTel spans to every route; with
 `prometheus-fastapi-instrumentator` it exposes `registry` at
-`metrics_endpoint`. Each half is skipped, with a log line, when its package is
-missing.
+`metrics_endpoint`. Each half is skipped quietly, with an INFO log line, when
+its package is missing; that never raises.
 
 ## Execution-block streaming
 

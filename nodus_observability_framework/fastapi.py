@@ -34,6 +34,14 @@ def instrument_fastapi(
     Both instrumentors are optional: gracefully skipped if the relevant
     packages are not installed.
 
+    Raises:
+        RuntimeError: when an installed instrumentor fails, for example
+            because the app has already started (Starlette refuses new
+            middleware then). Both are attempted first, so one that worked
+            stays applied; the error names each that failed and chains the
+            first cause. Through 0.1.0 such a failure was only logged, so a
+            caller couldn't tell that ``/metrics`` was missing (#8).
+
     Args:
         app:                    FastAPI application instance.
         registry:               Prometheus ``CollectorRegistry``
@@ -61,6 +69,7 @@ def instrument_fastapi(
         pip install 'nodus-observability-framework[fastapi]'
     """
     _excluded = excluded_paths or set()
+    failures: list[tuple[str, Exception]] = []
 
     if instrument_otel:
         try:
@@ -82,7 +91,7 @@ def instrument_fastapi(
                 "Install with: pip install 'nodus-observability-framework[otel]'"
             )
         except Exception as exc:
-            logger.warning("[instrument_fastapi] OTel instrumentation failed: %s", exc)
+            failures.append(("OTel instrumentation", exc))
 
     if instrument_prometheus:
         try:
@@ -103,6 +112,13 @@ def instrument_fastapi(
                 "Install with: pip install 'nodus-observability-framework[fastapi]'"
             )
         except Exception as exc:
-            logger.warning(
-                "[instrument_fastapi] Prometheus instrumentation failed: %s", exc
-            )
+            failures.append(("Prometheus instrumentation", exc))
+
+    if failures:
+        parts = "; ".join(f"{what} failed: {type(exc).__name__}: {exc}" for what, exc in failures)
+        hint = (
+            " (call instrument_fastapi, or init_observability, before the app starts)"
+            if any("after an application has started" in str(exc) for _, exc in failures)
+            else ""
+        )
+        raise RuntimeError(f"instrument_fastapi: {parts}{hint}") from failures[0][1]
