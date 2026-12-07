@@ -17,6 +17,14 @@ release a minor (0.2.0).
 
 ### Fixed
 
+- **#5: without `prometheus-client`, `init_observability` skipped OTel FastAPI
+  instrumentation too.** It called `instrument_fastapi` only when a Prometheus registry
+  existed, although its OTel and Prometheus halves are independent. With
+  `opentelemetry-instrumentation-fastapi` installed and `prometheus-client` absent, no
+  route got a span. Now it always calls it when given an `app`, with
+  `instrument_prometheus=registry is not None`. The issue's reproduction records 3
+  spans, where it recorded 0.
+
 - **#8: `instrument_fastapi` reported failure only as a log warning.** It caught every
   non-`ImportError` exception from the OTel and Prometheus steps, logged a WARNING and
   returned `None`, so a caller couldn't tell `/metrics` was missing, and a scrape target

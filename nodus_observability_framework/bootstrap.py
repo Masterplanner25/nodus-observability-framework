@@ -234,17 +234,20 @@ def init_observability(
         if app is not None:
             _excluded = excluded_paths or {"/health", "/ready", "/metrics"}
 
-            # 6a: OTel + Prometheus instrumentation
-            if registry is not None:
-                def _instrument() -> None:
-                    from .fastapi import instrument_fastapi
-                    instrument_fastapi(
-                        app,
-                        registry=registry,
-                        service_name=service_name,
-                        excluded_paths=_excluded,
-                    )
-                steps.run("instrument_fastapi", _instrument)
+            # 6a: OTel + Prometheus instrumentation. The two halves are
+            # independent: OTel spans don't need a Prometheus registry. Through
+            # 0.1.0 the whole call was skipped without one, so without
+            # prometheus-client no route got an OTel span (#5).
+            def _instrument() -> None:
+                from .fastapi import instrument_fastapi
+                instrument_fastapi(
+                    app,
+                    registry=registry,
+                    service_name=service_name,
+                    excluded_paths=_excluded,
+                    instrument_prometheus=registry is not None,
+                )
+            steps.run("instrument_fastapi", _instrument)
 
             # 6b: Request metrics middleware
             if writer is not None:

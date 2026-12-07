@@ -86,8 +86,10 @@ So `if ctx.skipped: ...` tells you whether everything that could run did.
 Through 0.1.0 every failure was logged at DEBUG only and the returned context
 looked complete (#3). Under `strict=True` a raise stops the remaining steps, and
 a writer already started is stopped first.
-`instrument_fastapi` runs only when a Prometheus registry was created, so
-without `prometheus-client` the OTel FastAPI instrumentation is skipped too.
+Without `prometheus-client` there is no registry, so `/metrics` isn't mounted,
+but the OTel FastAPI instrumentation still runs when its package is installed.
+Through 0.1.0 `instrument_fastapi` was skipped entirely without a registry, so
+no route got an OTel span (#5).
 
 ## AIMetrics
 
