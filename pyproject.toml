@@ -7,16 +7,24 @@ name = "nodus-observability-framework"
 version = "0.1.0"
 description = "Single-install observability for AI systems: OTel, Prometheus, logging, request metrics, health router"
 authors = [{ name = "Shawn Knight" }]
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 readme = "README.md"
 requires-python = ">=3.11"
 keywords = ["observability", "opentelemetry", "prometheus", "fastapi", "ai", "nodus"]
 classifiers = [
   "Development Status :: 3 - Alpha",
+  "Framework :: FastAPI",
   "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
   "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: System :: Monitoring",
+  "Topic :: Software Development :: Libraries :: Python Modules",
+  "Typing :: Typed",
 ]
 dependencies = ["nodus-observability>=0.1.0"]
 
@@ -33,10 +41,15 @@ dev     = ["pytest>=8.0", "pytest-asyncio>=0.21", "httpx>=0.24.0",
 [project.urls]
 Homepage = "https://github.com/Masterplanner25/nodus-observability-framework"
 Repository = "https://github.com/Masterplanner25/nodus-observability-framework"
+Changelog = "https://github.com/Masterplanner25/nodus-observability-framework/blob/main/CHANGELOG.md"
+Issues = "https://github.com/Masterplanner25/nodus-observability-framework/issues"
 
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["nodus_observability_framework*"]
+
+[tool.setuptools.package-data]
+nodus_observability_framework = ["py.typed"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

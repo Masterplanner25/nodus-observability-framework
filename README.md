@@ -295,6 +295,35 @@ Output:
 
 The caller supplies `cost_usd`; the package has no pricing table.
 
+## Compatibility
+
+What code depends on:
+- **`init_observability`'s keywords and `ObservabilityContext`'s fields.**
+  Infinity Claw's gateway calls
+  `init_observability(app, service_name=..., env=..., log_level=..., include_health_router=False)`.
+  CI's wheel smoke test makes exactly that call.
+- **The routes it mounts:** `/metrics`, and `/health` and `/ready` unless
+  `include_health_router=False`.
+- **Metric names**, which dashboards and alerts query. They start with
+  `metrics_prefix` (default `nodus`); for example `nodus_execution_total`.
+- **The `nodus-observability` floor.** This package needs `nodus-observability>=0.1.0`,
+  and CI runs the suite against 0.1.0 as well as the latest release.
+
+**What counts as breaking:**
+
+| Change | Effect on existing code | Kind |
+|---|---|---|
+| An export, an `init_observability` keyword, or an `ObservabilityContext` field removed or renamed | Callers break; claw's gateway would silently lose observability, since it catches the error | Breaking |
+| A metric renamed, or its labels changed | Dashboards and alerts stop matching | Breaking (behaviour) |
+| A route moved, or mounted where it wasn't before | Probes and scrapers miss it, or routes collide | Breaking (behaviour) |
+| What `init_observability` raises or swallows | Callers' error handling changes | Breaking (behaviour) |
+| Raising the `nodus-observability` floor | Installs pinned below it can't upgrade | Breaking |
+| A new optional keyword, field, metric or export | None | Compatible |
+
+Before 1.0, a compatible change takes a patch release and a breaking change a
+minor release (0.x → 0.x+1). A breaking change's CHANGELOG entry opens by saying
+what breaks.
+
 ## Extracted from
 
 `AINDY/core/request_metric_writer.py`, `AINDY/platform_layer/metrics.py`, `AINDY/middleware.py`, and `AINDY/routes/health_router.py` in the A.I.N.D.Y. runtime.
