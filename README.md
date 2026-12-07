@@ -46,6 +46,8 @@ ctx = init_observability(
 # ctx.writer           → RequestMetricWriter, already started (None without flush_fn)
 # ctx.service_name     → "my-ai-service"
 # ctx.stream_registry  → BlockStreamRegistry for execution-block streaming
+# ctx.skipped          → {step: reason} for steps that failed (empty here)
+# ctx.unavailable      → {step: reason} for steps skipped for a missing optional package
 
 client = TestClient(app)
 print(client.get("/health").json())
@@ -64,7 +66,8 @@ All arguments after `app` are keyword-only. Besides those above:
 `log_level`, `get_user_id_fn` (receives the `Request`), `excluded_paths`
 (default `{"/health", "/ready", "/metrics"}`), `include_health_router`,
 `metrics_prefix` (default `"nodus"`), `writer_queue_size`,
-`writer_batch_size`, `writer_flush_interval_seconds` and `stream_registry`.
+`writer_batch_size`, `writer_flush_interval_seconds`, `stream_registry` and
+`strict` (default `False`; see below).
 
 In order, it calls `init_otel`, `configure_logging` (which replaces the root
 logger's handlers), `create_registry`, and `AIMetrics.create`; it starts a
@@ -72,11 +75,17 @@ logger's handlers), `create_registry`, and `AIMetrics.create`; it starts a
 `instrument_fastapi`, adds the request-metrics middleware (only when there is
 a writer) and mounts the health router.
 
-**Every step that fails is skipped silently.** Each one is wrapped in
-`except Exception` and logged at `DEBUG` on
-`nodus_observability_framework.bootstrap`, so a missing extra or a bad
-argument turns that feature off with no visible error. Check the fields of
-the returned `ObservabilityContext` rather than assuming a feature is on.
+**A step that can't run doesn't stop the others, and it is never silent:**
+
+| Why the step didn't run | What happens |
+|---|---|
+| An optional package is missing (for example `prometheus-client`) | Skipped quietly: listed in `ctx.unavailable`, logged at DEBUG |
+| Anything else, such as calling it after the app has started (Starlette refuses new middleware then), or a function missing from `nodus-observability` | Logged at **WARNING** and listed in `ctx.skipped` with the exception; with `strict=True` it raises instead |
+
+So `if ctx.skipped: ...` tells you whether everything that could run did.
+Through 0.1.0 every failure was logged at DEBUG only and the returned context
+looked complete (#3). Under `strict=True` a raise stops the remaining steps, and
+a writer already started is stopped first.
 `instrument_fastapi` runs only when a Prometheus registry was created, so
 without `prometheus-client` the OTel FastAPI instrumentation is skipped too.
 
@@ -327,7 +336,7 @@ What code depends on:
 | An export, an `init_observability` keyword, or an `ObservabilityContext` field removed or renamed | Callers break; claw's gateway would silently lose observability, since it catches the error | Breaking |
 | A metric renamed, or its labels changed | Dashboards and alerts stop matching | Breaking (behaviour) |
 | A route moved, or mounted where it wasn't before | Probes and scrapers miss it, or routes collide | Breaking (behaviour) |
-| What `init_observability` raises or swallows | Callers' error handling changes | Breaking (behaviour) |
+| What `init_observability` raises or swallows by default | Callers' error handling changes | Breaking (behaviour) |
 | Raising the `nodus-observability` floor | Installs pinned below it can't upgrade | Breaking |
 | A new optional keyword, field, metric or export | None | Compatible |
 
