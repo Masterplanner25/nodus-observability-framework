@@ -35,8 +35,25 @@ level). The language repo's `.venv` has them and this package editable; a
 Test files cover `health`, `metrics`, `middleware`, `stream` and `writer`. **There are no
 tests for `bootstrap.py` (`init_observability`), `cost.py` or `fastapi.py`.**
 
-**There is no CI in this repo.** A local run is the only check. `ruff check .` is not
-clean today and there is no ruff config here, so it is not a gate.
+`ruff check .` is not clean today and there is no ruff config here, so it is not a gate.
+
+**CI** (`.github/workflows/ci.yml`, since 2026-12-06) has one job, **`test`**, the
+required status check on `main` (branches up to date, applied to admins). It runs:
+- pytest with `[dev]` on Python 3.11, 3.12 and 3.13, the versions the classifiers list;
+- pytest with `[all,dev]` on 3.11, where any skip fails the step;
+- pytest against `nodus-observability==0.1.0`, the floor `pyproject.toml` declares;
+- the build, `twine check`, and `.github/wheel_smoke.py` against the wheel installed
+  with `[all]`.
+
+The smoke test makes claw's exact `init_observability(...)` call and checks what it
+built: the registry, `AIMetrics`, `/metrics` serving `nodus_*` metrics, and no `/health`.
+It then checks that the defaults mount `/health` and `/ready`. If the job is renamed,
+the protection rule has to change with it.
+
+There is **no `dependents` job**. Claw wraps its call in its own `try/except`, so its
+tests pass whether the call works or not; the smoke test covers the call instead. On
+2026-12-06 the suite gave 57 passed with `[dev]`, with `[all,dev]`, and against
+nodus-observability 0.1.0.
 
 ## Gotchas
 

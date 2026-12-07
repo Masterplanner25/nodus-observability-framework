@@ -7,6 +7,17 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **`py.typed`.** The package already had type hints, but without this marker mypy
+  and other type checkers ignored them in an installed copy.
+- **PyPI metadata.** Adds Python 3.13 (CI runs 3.11–3.13), `Framework :: FastAPI`,
+  `Typing :: Typed` and topic classifiers, and Changelog and Issues links. `license` is
+  now the SPDX expression `"MIT"` rather than the deprecated `{ text = ... }` table.
+- **README: "Compatibility".** Lists what callers rely on (`init_observability`'s
+  keywords, `ObservabilityContext`, the mounted routes, metric names, the
+  `nodus-observability` floor) and which changes break them.
+
 ---
 
 ## [0.1.0] — 2026-05-31
