@@ -57,14 +57,19 @@ nodus-observability 0.1.0.
 
 ## Gotchas
 
-- **`init_observability()` swallows every failure.** Each step (OTel, logging, registry,
-  `AIMetrics`) is wrapped in `except Exception` and logged at **debug** level, so a
-  missing extra, a renamed `nodus_observability` function or a bad argument switches that
-  feature off without a visible error. This is the shape that hid nodus-sdk's broken
-  bridges for several releases (see `C:\dev\nodus-sdk\CLAUDE.md`, bridge rules). When
-  debugging "metrics/tracing does nothing", turn on debug logging for
-  `nodus_observability_framework.bootstrap` first, and when changing a step, check the
-  `ObservabilityContext` fields, not just that the call returned.
+- **`init_observability()` never raises by default, but no longer hides failures**
+  (#3, after 0.1.0). Every step goes through `_Steps.run` in `bootstrap.py`:
+  - an `ImportError` for an optional package → `ctx.unavailable`, DEBUG;
+  - anything else → `ctx.skipped`, WARNING, or a raise under `strict=True`. That
+    includes an `ImportError` whose `.name` is `nodus_observability`, such as a renamed
+    function there, which is the shape that hid nodus-sdk's broken bridges (see
+    `C:\dev\nodus-sdk\CLAUDE.md`, bridge rules).
+
+  Add a new step through `steps.run(...)`, not a bare `try/except`. When debugging
+  "metrics/tracing does nothing", look at `ctx.skipped` and `ctx.unavailable` first.
+  Tests can't use `caplog` for these warnings, because step 2 (`configure_logging`)
+  replaces the root logger's handlers; attach a handler to
+  `nodus_observability_framework.bootstrap`, as `tests/test_init_step_failures.py` does.
 - **Every metric goes into a caller-provided `CollectorRegistry`**, never the global one
   (`metrics.py` docstring); this keeps metric names from colliding across libraries and
   test runs. Keep it that way.

@@ -9,6 +9,21 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **#3: `init_observability` hid every failed step at DEBUG.** Each step was wrapped in
+  `except Exception` and logged at DEBUG, so a real wiring failure (such as adding the
+  request-metrics middleware to an app that had already started, which left the writer
+  running and receiving nothing) was invisible, and the returned context looked
+  complete. Now one policy covers every step:
+  - A missing optional package is still a quiet skip, listed in the new
+    `ObservabilityContext.unavailable`.
+  - Any other failure is logged at WARNING and listed in the new
+    `ObservabilityContext.skipped`, `{step: "ExceptionType: message"}`. That includes
+    an `ImportError` from `nodus-observability` itself, such as a renamed function.
+  - The new `strict=True` raises such a failure instead. It stops a writer that
+    was already started first.
+
+  The default still never raises, so startup isn't taken down.
+
 - **#7: request IDs repeated across requests.** Without a trace ID, the request-metrics
   middleware used `str(id(request))`, a CPython memory address that is reused once a
   request object is freed: 934 distinct IDs in 1000 sequential requests. A `flush_fn`

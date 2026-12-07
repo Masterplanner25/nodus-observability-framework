@@ -21,7 +21,7 @@ Usage::
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
 from .metrics import AIMetrics
@@ -44,6 +44,11 @@ class ObservabilityContext:
     service_name:    The service name used for OTel + logging.
     stream_registry: :class:`BlockStreamRegistry` for real-time execution block streaming.
                      Always present (defaults to the module-level singleton).
+    skipped:         Steps that **failed**, ``{step: "ExceptionType: message"}``.
+                     Each was also logged at WARNING. Empty when everything that
+                     could run did.
+    unavailable:     Steps skipped because an optional package is not installed,
+                     ``{step: reason}``. Expected, and logged at DEBUG only.
     """
 
     registry: Any  # CollectorRegistry | None
@@ -51,10 +56,56 @@ class ObservabilityContext:
     writer: Optional[RequestMetricWriter]
     service_name: str
     stream_registry: BlockStreamRegistry = None  # type: ignore[assignment]
+    skipped: dict[str, str] = field(default_factory=dict)
+    unavailable: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if self.stream_registry is None:
             self.stream_registry = get_stream_registry()
+
+
+# The required dependency. An ImportError naming it means this package's wiring
+# is broken (a renamed function, say), not that an optional extra is missing.
+_REQUIRED_MODULES = ("nodus_observability", "nodus_observability_framework")
+
+
+class _Steps:
+    """Runs each step of init_observability under one policy (#3).
+
+    - An ImportError for an optional package: the step is skipped quietly,
+      recorded in ``unavailable``, logged at DEBUG.
+    - Anything else, including an ImportError from the required
+      nodus_observability: recorded in ``skipped`` and logged at WARNING, or,
+      with ``strict=True``, raised.
+
+    Through 0.1.0 every exception was caught and logged at DEBUG only, so a real
+    wiring failure was invisible and the returned context looked complete.
+    """
+
+    def __init__(self, strict: bool) -> None:
+        self.strict = strict
+        self.skipped: dict[str, str] = {}
+        self.unavailable: dict[str, str] = {}
+
+    def run(self, name: str, fn: Callable[[], Any]) -> Any:
+        try:
+            return fn()
+        except ImportError as exc:
+            missing = getattr(exc, "name", None) or ""
+            if not missing.startswith(_REQUIRED_MODULES):
+                self.unavailable[name] = str(exc)
+                logger.debug("[init_observability] %s skipped: %s", name, exc)
+                return None
+            self._fail(name, exc)
+        except Exception as exc:
+            self._fail(name, exc)
+        return None
+
+    def _fail(self, name: str, exc: BaseException) -> None:
+        if self.strict:
+            raise exc
+        self.skipped[name] = f"{type(exc).__name__}: {exc}"
+        logger.warning("[init_observability] %s failed: %s: %s", name, type(exc).__name__, exc)
 
 
 def init_observability(
@@ -74,6 +125,7 @@ def init_observability(
     writer_batch_size: int = 200,
     writer_flush_interval_seconds: float = 5.0,
     stream_registry: Optional[BlockStreamRegistry] = None,
+    strict: bool = False,
 ) -> ObservabilityContext:
     """Bootstrap the full observability stack in a single call.
 
@@ -97,6 +149,12 @@ def init_observability(
     - RequestMetricWriter: writer is None if no flush_fn provided
     - Middleware/health router: skipped if ``fastapi`` absent or app is None
 
+    A step skipped for a missing optional package is listed in
+    ``ctx.unavailable``. A step that fails for any other reason (for example,
+    adding middleware to an app that has already started) is logged at
+    WARNING and listed in ``ctx.skipped``; with ``strict=True`` it raises
+    instead, and the steps after it don't run.
+
     Args:
         app:                      Optional FastAPI instance.
         service_name:             OTel service name + log context label.
@@ -116,43 +174,39 @@ def init_observability(
         stream_registry:          Optional :class:`BlockStreamRegistry` to use for
                                   execution block streaming.  Defaults to the
                                   module-level singleton from ``get_stream_registry()``.
+        strict:                   Raise a step's failure instead of logging it
+                                  and recording it in ``ctx.skipped``. A missing
+                                  optional package never raises.
 
     Returns:
         ``ObservabilityContext`` with all initialized components.
     """
+    steps = _Steps(strict)
+
     # ── Step 1: OTel ──────────────────────────────────────────────────────────
-    try:
+    def _otel() -> None:
         from nodus_observability import init_otel
         init_otel(service_name=service_name)
-    except Exception as exc:
-        logger.debug("[init_observability] OTel init skipped: %s", exc)
+    steps.run("otel", _otel)
 
     # ── Step 2: Structured logging ────────────────────────────────────────────
-    try:
+    def _logging() -> None:
         from nodus_observability import configure_logging
-        configure_logging(
-            env=env,
-            log_level=log_level,
-            get_trace_id_fn=get_trace_id_fn,
-        )
-    except Exception as exc:
-        logger.debug("[init_observability] Logging config skipped: %s", exc)
+        configure_logging(env=env, log_level=log_level, get_trace_id_fn=get_trace_id_fn)
+    steps.run("logging", _logging)
 
     # ── Step 3: Prometheus registry ───────────────────────────────────────────
-    registry = None
-    try:
+    def _registry() -> Any:
         from nodus_observability import create_registry
-        registry = create_registry()
-    except Exception as exc:
-        logger.debug("[init_observability] Prometheus registry skipped: %s", exc)
+        return create_registry()
+    registry = steps.run("registry", _registry)
 
     # ── Step 4: AI metrics ────────────────────────────────────────────────────
     metrics: Optional[AIMetrics] = None
     if registry is not None:
-        try:
-            metrics = AIMetrics.create(registry, prefix=metrics_prefix)
-        except Exception as exc:
-            logger.debug("[init_observability] AIMetrics creation skipped: %s", exc)
+        metrics = steps.run(
+            "ai_metrics", lambda: AIMetrics.create(registry, prefix=metrics_prefix)
+        )
 
     # ── Step 5: RequestMetricWriter ───────────────────────────────────────────
     writer: Optional[RequestMetricWriter] = None
@@ -174,44 +228,48 @@ def init_observability(
         writer.start()
 
     # ── Step 6: FastAPI wiring ────────────────────────────────────────────────
-    if app is not None:
-        _excluded = excluded_paths or {"/health", "/ready", "/metrics"}
+    # Under strict=True a failure here raises; stop the writer started in
+    # step 5 first, so its thread doesn't outlive the failed call.
+    try:
+        if app is not None:
+            _excluded = excluded_paths or {"/health", "/ready", "/metrics"}
 
-        # 6a: OTel + Prometheus instrumentation
-        if registry is not None:
-            try:
-                from .fastapi import instrument_fastapi
-                instrument_fastapi(
-                    app,
-                    registry=registry,
-                    service_name=service_name,
-                    excluded_paths=_excluded,
-                )
-            except Exception as exc:
-                logger.debug("[init_observability] instrument_fastapi skipped: %s", exc)
-
-        # 6b: Request metrics middleware
-        if writer is not None:
-            try:
-                from .middleware import make_request_metrics_middleware
-                app.add_middleware(
-                    make_request_metrics_middleware(
-                        writer,
-                        get_user_id_fn=get_user_id_fn,
-                        excluded_paths=frozenset(_excluded),
-                        get_trace_id_fn=get_trace_id_fn,
+            # 6a: OTel + Prometheus instrumentation
+            if registry is not None:
+                def _instrument() -> None:
+                    from .fastapi import instrument_fastapi
+                    instrument_fastapi(
+                        app,
+                        registry=registry,
+                        service_name=service_name,
+                        excluded_paths=_excluded,
                     )
-                )
-            except Exception as exc:
-                logger.debug("[init_observability] request metrics middleware skipped: %s", exc)
+                steps.run("instrument_fastapi", _instrument)
 
-        # 6c: Health router
-        if include_health_router:
-            try:
-                from .health import make_health_router
-                app.include_router(make_health_router(check_fns=health_check_fns))
-            except Exception as exc:
-                logger.debug("[init_observability] health router skipped: %s", exc)
+            # 6b: Request metrics middleware
+            if writer is not None:
+                def _middleware() -> None:
+                    from .middleware import make_request_metrics_middleware
+                    app.add_middleware(
+                        make_request_metrics_middleware(
+                            writer,
+                            get_user_id_fn=get_user_id_fn,
+                            excluded_paths=frozenset(_excluded),
+                            get_trace_id_fn=get_trace_id_fn,
+                        )
+                    )
+                steps.run("request_metrics_middleware", _middleware)
+
+            # 6c: Health router
+            if include_health_router:
+                def _health() -> None:
+                    from .health import make_health_router
+                    app.include_router(make_health_router(check_fns=health_check_fns))
+                steps.run("health_router", _health)
+    except BaseException:
+        if writer is not None:
+            writer.stop()
+        raise
 
     return ObservabilityContext(
         registry=registry,
@@ -219,4 +277,6 @@ def init_observability(
         writer=writer,
         service_name=service_name,
         stream_registry=stream_registry if stream_registry is not None else get_stream_registry(),
+        skipped=steps.skipped,
+        unavailable=steps.unavailable,
     )
