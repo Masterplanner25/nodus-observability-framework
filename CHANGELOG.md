@@ -17,6 +17,15 @@ release a minor (0.2.0).
 
 ### Fixed
 
+- **#4: the writer's drop count never reached a metric.** Step 5 of
+  `init_observability` held a placeholder block that assigned a few variables and did
+  nothing, so the `RequestMetricWriter` was built without `on_drop` and drops were
+  visible only in `writer.snapshot()`. `AIMetrics.create` now registers
+  `{prefix}_request_metrics_dropped_total`, and `init_observability` passes its `inc`
+  as the writer's `on_drop`. The placeholder is gone. The new
+  `AIMetrics.request_metrics_dropped_total` field defaults to `None`, so building
+  `AIMetrics` yourself still works.
+
 - **#5: without `prometheus-client`, `init_observability` skipped OTel FastAPI
   instrumentation too.** It called `instrument_fastapi` only when a Prometheus registry
   existed, although its OTel and Prometheus halves are independent. With

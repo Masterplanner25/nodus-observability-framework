@@ -30,6 +30,7 @@ Usage::
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Optional
 
 try:
     from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram
@@ -72,6 +73,13 @@ class AIMetrics:
 
     Circuit breaker (wire via nodus-circuit-breaker on_state_change):
         ai_circuit_breaker_state [provider]    — 0=closed 1=half_open 2=open
+
+    Request metrics:
+        request_metrics_dropped_total          — request metrics a full
+                                                 RequestMetricWriter queue dropped;
+                                                 init_observability wires it as the
+                                                 writer's on_drop. Defaults to None
+                                                 when building AIMetrics yourself.
     """
 
     execution_total: "Counter"
@@ -82,6 +90,7 @@ class AIMetrics:
     event_handler_timeouts_total: "Counter"
     event_handler_duration_seconds: "Histogram"
     ai_circuit_breaker_state: "Gauge"
+    request_metrics_dropped_total: "Optional[Counter]" = None
 
     @classmethod
     def create(
@@ -154,6 +163,11 @@ class AIMetrics:
                 f"{p}_ai_circuit_breaker_state",
                 "AI provider circuit breaker state (0=closed, 1=half_open, 2=open)",
                 ["provider"],
+                registry=registry,
+            ),
+            request_metrics_dropped_total=Counter(
+                f"{p}_request_metrics_dropped_total",
+                "Request metrics dropped because the RequestMetricWriter queue was full",
                 registry=registry,
             ),
         )
