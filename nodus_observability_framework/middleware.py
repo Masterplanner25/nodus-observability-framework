@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import time
 import logging
+import uuid
 from typing import Any, Callable, Optional
 
 from .writer import PendingMetric, RequestMetricWriter
@@ -81,7 +82,10 @@ def make_request_metrics_middleware(
                 user_id = _get_user_id(request)
                 _writer.enqueue(
                     PendingMetric(
-                        request_id=trace_id or str(id(request)),
+                        # A fresh UUID when there's no trace ID. Through 0.1.0 this
+                        # was str(id(request)), a memory address that CPython
+                        # reuses, so IDs repeated across requests (#7).
+                        request_id=trace_id or uuid.uuid4().hex,
                         trace_id=trace_id,
                         user_id=user_id,
                         method=request.method,

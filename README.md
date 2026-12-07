@@ -180,9 +180,13 @@ Output:
 The factory returns a Starlette middleware class. Each request outside
 `excluded_paths` (default `/health`, `/ready`, `/metrics`, `/healthz`) is
 enqueued as a `PendingMetric`. The trace ID comes from `get_trace_id_fn()`,
-then from the `x-trace-id` header, and `request_id` is the trace ID or, when
-there is none, Python's `id()` of the request object. Needs the `[fastapi]`
-extra (Starlette).
+then from the `x-trace-id` header. `request_id` is that trace ID or, when there
+is none, a fresh UUID (`uuid4().hex`). So requests that share a trace ID, such as
+a client's retries with the same `x-trace-id`, share a `request_id`: key a table
+on it only if each trace is one request. Through 0.1.0 the fallback was Python's
+`id()` of the request object, a memory address that is reused, so about 6% of
+1000 sequential requests repeated an earlier ID (#7). Needs the `[fastapi]` extra
+(Starlette).
 
 ## Health router
 
