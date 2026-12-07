@@ -7,6 +7,10 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+---
+
+## [0.2.0] — 2026-12-06
+
 **`instrument_fastapi` now raises where it used to log** (#8): when an installed
 instrumentor fails, for example on an app that has already started, it raises
 `RuntimeError` instead of returning normally. Code that called it directly on a started
@@ -155,4 +159,5 @@ Initial release.
 No git tags or GitHub releases exist for this package; each version links to
 its PyPI release.
 
+[0.2.0]: https://github.com/Masterplanner25/nodus-observability-framework/releases/tag/v0.2.0
 [0.1.0]: https://pypi.org/project/nodus-observability-framework/0.1.0/
