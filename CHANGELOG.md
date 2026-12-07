@@ -7,7 +7,24 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**`instrument_fastapi` now raises where it used to log** (#8): when an installed
+instrumentor fails, for example on an app that has already started, it raises
+`RuntimeError` instead of returning normally. Code that called it directly on a started
+app and relied on it returning needs to call it before startup, or catch the error.
+`init_observability` is unaffected by default: it records the error in `ctx.skipped`.
+Under the README's Compatibility rules, a change to what is raised makes the next
+release a minor (0.2.0).
+
 ### Fixed
+
+- **#8: `instrument_fastapi` reported failure only as a log warning.** It caught every
+  non-`ImportError` exception from the OTel and Prometheus steps, logged a WARNING and
+  returned `None`, so a caller couldn't tell `/metrics` was missing, and a scrape target
+  then got 404. Now it attempts both halves and then raises one `RuntimeError` naming
+  each that failed, chaining the first cause, with a hint to call it before the app
+  starts when that's the reason. A missing package is still a quiet skip. Inside
+  `init_observability` the error lands in `ctx.skipped["instrument_fastapi"]` (#3),
+  which couldn't see it before.
 
 - **#3: `init_observability` hid every failed step at DEBUG.** Each step was wrapped in
   `except Exception` and logged at DEBUG, so a real wiring failure (such as adding the
