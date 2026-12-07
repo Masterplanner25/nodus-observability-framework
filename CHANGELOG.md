@@ -9,6 +9,13 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **#7: request IDs repeated across requests.** Without a trace ID, the request-metrics
+  middleware used `str(id(request))`, a CPython memory address that is reused once a
+  request object is freed: 934 distinct IDs in 1000 sequential requests. A `flush_fn`
+  that keys or deduplicates on `request_id` merged or rejected distinct requests. The
+  fallback is now `uuid.uuid4().hex`, as `PendingMetric`'s docstring always said. With
+  a trace ID, `request_id` is still the trace ID.
+
 - **#6: a `BlockStream` subscriber could hang forever, and drops were silent.** The
   end-of-stream marker was queued like a block with `put_nowait`, so when a
   subscriber's queue was full at `close()` the marker was discarded, and its
