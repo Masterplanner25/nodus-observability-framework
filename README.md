@@ -115,12 +115,17 @@ openai = register_llm_provider("openai", registry, prefix="myapp")
 openai["retries_total"].labels(call_type="chat").inc()
 ```
 
-`AIMetrics` holds eight metrics, each named `{prefix}_<field>`:
+`AIMetrics` holds nine metrics, each named `{prefix}_<field>`:
 `execution_total` `[route, status]`, `execution_duration_seconds` `[route]`,
 `active_executions_total`, `embedding_generation_total` `[outcome]`,
 `embedding_generation_latency_seconds`, `event_handler_timeouts_total`
-`[event_type]`, `event_handler_duration_seconds` `[event_type, result]` and
-`ai_circuit_breaker_state` `[provider]`. `register_llm_provider(name,
+`[event_type]`, `event_handler_duration_seconds` `[event_type, result]`,
+`ai_circuit_breaker_state` `[provider]` and `request_metrics_dropped_total`.
+`init_observability` passes `request_metrics_dropped_total.inc` to its
+`RequestMetricWriter` as `on_drop`, so request metrics lost to a full queue are
+counted in Prometheus. Through 0.1.0 that step held a placeholder that wired
+nothing, and drops showed only in `writer.snapshot()` (#4). The field defaults to
+`None` when you build `AIMetrics` yourself. `register_llm_provider(name,
 registry, *, call_types=None, prefix="nodus")` returns
 `{"retries_total": Counter, "errors_total": Counter}`, named
 `{prefix}_{name}_retries_total` and `{prefix}_{name}_errors_total`, with a

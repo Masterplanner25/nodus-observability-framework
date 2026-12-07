@@ -211,19 +211,16 @@ def init_observability(
     # ── Step 5: RequestMetricWriter ───────────────────────────────────────────
     writer: Optional[RequestMetricWriter] = None
     if flush_fn is not None:
-        drop_counter = None
-        if metrics is not None:
-            try:
-                from nodus_observability import create_registry as _cr  # noqa
-                _drops = metrics  # just a reference check
-                # If metrics has a drops counter we could wire it; for now noop
-            except Exception:
-                pass
+        # Drops go to <prefix>_request_metrics_dropped_total when there is a
+        # metric set. Through 0.1.0 this step held a placeholder that wired
+        # nothing, so drops were visible only in writer.snapshot() (#4).
+        drop_counter = metrics.request_metrics_dropped_total if metrics is not None else None
         writer = RequestMetricWriter(
             flush_fn,
             queue_size=writer_queue_size,
             batch_size=writer_batch_size,
             flush_interval_seconds=writer_flush_interval_seconds,
+            on_drop=drop_counter.inc if drop_counter is not None else None,
         )
         writer.start()
 
