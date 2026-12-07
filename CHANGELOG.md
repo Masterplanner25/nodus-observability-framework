@@ -7,6 +7,18 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **#6: a `BlockStream` subscriber could hang forever, and drops were silent.** The
+  end-of-stream marker was queued like a block with `put_nowait`, so when a
+  subscriber's queue was full at `close()` the marker was discarded, and its
+  `for block in stream.subscribe()` loop blocked in `q.get()` forever. The same
+  happened to a late subscriber to a closed stream whose replay filled the queue.
+  Now the end is a flag the subscriber checks once its buffer is empty, signalled
+  with a condition variable, so it never depends on buffer space. Blocks dropped for
+  a full subscriber are counted in the new `BlockStream.dropped_blocks` and the
+  first drop per subscriber logs a warning. The emitter still never waits.
+
 ### Added
 
 - **`py.typed`.** The package already had type hints, but without this marker mypy

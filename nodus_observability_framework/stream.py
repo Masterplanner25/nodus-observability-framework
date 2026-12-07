@@ -1,11 +1,14 @@
 """ExecutionBlock streaming — real-time typed execution event emission."""
 from __future__ import annotations
 
-import queue
+import logging
 import threading
+from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Iterator, Optional
+
+logger = logging.getLogger(__name__)
 
 BLOCK_TYPES = frozenset({
     "start", "text", "tool_use", "tool_result", "thinking", "error", "end"
@@ -20,16 +23,48 @@ class ExecutionBlock:
     timestamp: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
 
 
+class _Subscriber:
+    """One subscriber's pending blocks, at most *capacity* of them."""
+
+    __slots__ = ("pending", "capacity", "dropped")
+
+    def __init__(self, capacity: int) -> None:
+        self.pending: deque[ExecutionBlock] = deque()
+        self.capacity = capacity
+        self.dropped = 0
+
+    def offer(self, block: ExecutionBlock) -> bool:
+        if len(self.pending) >= self.capacity:
+            self.dropped += 1
+            return False
+        self.pending.append(block)
+        return True
+
+
 class BlockStream:
-    _SENTINEL = object()
+    """A run's execution blocks, delivered to any number of subscribers.
+
+    Each subscriber has its own buffer of *buffer_size* blocks. The emitter
+    never waits for a slow subscriber: when that buffer is full the new block
+    is dropped for that subscriber only, counted in :attr:`dropped_blocks`,
+    and the first drop per subscriber logs a warning.
+
+    The end of the stream does not depend on buffer space: after
+    :meth:`close`, every subscriber receives what is buffered for it and
+    then its iteration ends. Through 0.1.0 the end-of-stream marker was
+    queued like a block and dropped when the buffer was full, so that
+    subscriber blocked forever; drops were silent (#6).
+    """
 
     def __init__(self, run_id: str, buffer_size: int = 1000) -> None:
         self._run_id = run_id
         self._buffer_size = buffer_size
         self._blocks: list[ExecutionBlock] = []
-        self._subscriber_queues: list[queue.Queue] = []
+        self._subscribers: list[_Subscriber] = []
         self._lock = threading.Lock()
+        self._changed = threading.Condition(self._lock)
         self._closed = False
+        self._dropped = 0
 
     @property
     def run_id(self) -> str:
@@ -39,52 +74,55 @@ class BlockStream:
     def is_closed(self) -> bool:
         return self._closed
 
-    def emit(self, block: ExecutionBlock) -> None:
+    @property
+    def dropped_blocks(self) -> int:
+        """Blocks dropped because a subscriber's buffer was full, summed over
+        subscribers (a block dropped for two subscribers counts twice)."""
         with self._lock:
+            return self._dropped
+
+    def emit(self, block: ExecutionBlock) -> None:
+        with self._changed:
             if self._closed:
                 return
             if len(self._blocks) < self._buffer_size:
                 self._blocks.append(block)
-            for q in self._subscriber_queues:
-                try:
-                    q.put_nowait(block)
-                except queue.Full:
-                    pass
+            for sub in self._subscribers:
+                if not sub.offer(block):
+                    self._dropped += 1
+                    if sub.dropped == 1:
+                        logger.warning(
+                            "[BlockStream] run %s: a subscriber's buffer (%d) is full; "
+                            "dropping blocks for it", self._run_id, sub.capacity,
+                        )
+            self._changed.notify_all()
 
     def close(self) -> None:
-        with self._lock:
+        with self._changed:
             self._closed = True
-            for q in self._subscriber_queues:
-                try:
-                    q.put_nowait(self._SENTINEL)
-                except queue.Full:
-                    pass
+            self._changed.notify_all()
 
     def subscribe(self) -> Iterator[ExecutionBlock]:
-        q: queue.Queue = queue.Queue(maxsize=self._buffer_size)
-        with self._lock:
+        sub = _Subscriber(self._buffer_size)
+        with self._changed:
             for block in self._blocks:
-                try:
-                    q.put_nowait(block)
-                except queue.Full:
+                if not sub.offer(block):
                     break
-            if self._closed:
-                try:
-                    q.put_nowait(self._SENTINEL)
-                except queue.Full:
-                    pass
-            else:
-                self._subscriber_queues.append(q)
+            sub.dropped = 0   # replay overflow isn't a drop: those blocks weren't live
+            self._subscribers.append(sub)
         try:
             while True:
-                item = q.get()
-                if item is self._SENTINEL:
-                    break
-                yield item
+                with self._changed:
+                    while not sub.pending and not self._closed:
+                        self._changed.wait()
+                    if not sub.pending:
+                        return          # closed, and everything buffered was delivered
+                    block = sub.pending.popleft()
+                yield block
         finally:
-            with self._lock:
+            with self._changed:
                 try:
-                    self._subscriber_queues.remove(q)
+                    self._subscribers.remove(sub)
                 except ValueError:
                     pass
 
