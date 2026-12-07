@@ -267,8 +267,15 @@ False
 them to every new subscriber, then delivers new blocks until `close()`.
 `emit_block(run_id, block_type, content)` returns `False` when no open stream
 has that `run_id`; `BlockStreamRegistry.close` removes the stream from the
-registry. Block types are not checked against `BLOCK_TYPES`. A subscriber
-that falls `buffer_size` blocks behind loses the blocks that do not fit.
+registry. Block types are not checked against `BLOCK_TYPES`.
+
+Each subscriber has its own buffer of `buffer_size` blocks, and `emit()` never
+waits for a slow one. When a subscriber's buffer is full, the new block is
+dropped for that subscriber only: `stream.dropped_blocks` counts it, and the
+first drop per subscriber logs a warning. After `close()`, every subscriber gets
+what is buffered for it and then its loop ends, however full its buffer was.
+Through 0.1.0 a subscriber whose buffer was full at `close()` never saw the end
+and blocked forever, and drops were silent (#6).
 
 ## Cost tracking
 
